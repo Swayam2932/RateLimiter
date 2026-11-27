@@ -1,0 +1,32 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: redis-cluster-bootstrap
+spec:
+  backoffLimit: 12
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: bootstrap
+          image: redis:7.4-alpine
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-cluster-auth
+                  key: REDIS_PASSWORD
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              nodes=""
+              for i in 0 1 2 3 4 5; do
+                host="redis-cluster-${i}.redis-cluster-headless"
+                until redis-cli -a "$REDIS_PASSWORD" --no-auth-warning -h "$host" ping >/dev/null 2>&1; do sleep 2; done
+                nodes="$nodes $host:6379"
+              done
+              if redis-cli -a "$REDIS_PASSWORD" --no-auth-warning -h redis-cluster-0.redis-cluster-headless cluster info | grep -q 'cluster_state:ok'; then
+                exit 0
+              fi
+              # shellcheck disable=SC2086
+              yes yes | redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --cluster create $nodes --cluster-replicas 1

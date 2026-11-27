@@ -1,0 +1,57 @@
+rules:
+  - id: priced-api
+    name: Priced API operations
+    key_type: USER
+    endpoint: "*"
+    algorithm: TOKEN_BUCKET
+    failure_strategy: FAIL_CLOSED
+    shard_count: 1
+    limit: 1000
+    window_seconds: 60
+    burst_capacity: 1000
+    refill_rate: 16.6666667
+    endpoint_costs:
+      /search: 1
+      /export: 10
+    priority: 0
+    enabled: true
+
+  - id: websocket-connect
+    name: WebSocket connections
+    key_type: USER
+    endpoint: /v1/ws
+    algorithm: TOKEN_BUCKET
+    failure_strategy: FAIL_CLOSED
+    shard_count: 1
+    limit: 10
+    window_seconds: 60
+    burst_capacity: 10
+    refill_rate: 0.1666667
+    priority: 10
+    enabled: true
+
+  - id: websocket-messages
+    name: WebSocket messages
+    key_type: USER
+    endpoint: /v1/ws/message
+    algorithm: SLIDING_WINDOW
+    failure_strategy: FAIL_CLOSED
+    shard_count: 1
+    limit: 120
+    window_seconds: 60
+    priority: 20
+    enabled: true
+
+  - id: paced-export
+    name: Paced export work
+    key_type: USER
+    endpoint: /exports/stream
+    algorithm: LEAKY_BUCKET
+    failure_strategy: FAIL_CLOSED
+    shard_count: 1
+    limit: 100
+    window_seconds: 60
+    burst_capacity: 20
+    refill_rate: 2
+    priority: 10
+    enabled: true

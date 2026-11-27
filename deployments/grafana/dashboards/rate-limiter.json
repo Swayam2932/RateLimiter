@@ -1,0 +1,19 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "panels": [
+    {"datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "id": 1, "targets": [{"expr": "sum by (result) (rate(ratelimit_decisions_total[1m]))", "legendFormat": "{{result}}", "refId": "A"}], "title": "Decisions per second", "type": "timeseries"},
+    {"datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"max": 1, "min": 0, "unit": "percentunit"}, "overrides": []}, "gridPos": {"h": 8, "w": 6, "x": 12, "y": 0}, "id": 2, "targets": [{"expr": "sum(rate(ratelimit_decisions_total{result=\"rejected\"}[5m])) / clamp_min(sum(rate(ratelimit_decisions_total[5m])), 0.001)", "refId": "A"}], "title": "Rejection rate", "type": "gauge"},
+    {"datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}, "id": 3, "targets": [{"expr": "histogram_quantile(0.50, sum by (le) (rate(ratelimit_check_duration_seconds_bucket[5m])))", "legendFormat": "p50", "refId": "A"}, {"expr": "histogram_quantile(0.95, sum by (le) (rate(ratelimit_check_duration_seconds_bucket[5m])))", "legendFormat": "p95", "refId": "B"}, {"expr": "histogram_quantile(0.99, sum by (le) (rate(ratelimit_check_duration_seconds_bucket[5m])))", "legendFormat": "p99", "refId": "C"}], "title": "Check latency", "type": "timeseries"},
+    {"datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {}, "overrides": []}, "gridPos": {"h": 8, "w": 6, "x": 12, "y": 8}, "id": 4, "targets": [{"expr": "rate(ratelimit_redis_errors_total[1m])", "legendFormat": "{{error_type}}", "refId": "A"}], "title": "Redis errors per second", "type": "timeseries"},
+    {"datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {}, "overrides": []}, "gridPos": {"h": 8, "w": 6, "x": 18, "y": 8}, "id": 5, "targets": [{"expr": "ratelimit_circuit_breaker_state", "legendFormat": "{{backend}}", "refId": "A"}], "title": "Circuit breaker", "type": "stat"},
+    {"datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}, "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0}, "id": 6, "targets": [{"expr": "ratelimit_active_rules", "refId": "A"}], "title": "Active rules", "type": "stat"}
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": ["rate-limiter"],
+  "time": {"from": "now-1h", "to": "now"},
+  "title": "Rate Limiter Overview",
+  "uid": "rate-limiter-overview",
+  "version": 1
+}

@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rate-limiter-rules
+data:
+  rules.yaml: |
+    rules:
+      - id: default-api
+        name: Default API limit
+        key_type: USER
+        endpoint: "*"
+        algorithm: TOKEN_BUCKET
+        failure_strategy: FAIL_CLOSED
+        shard_count: 1
+        limit: 100
+        window_seconds: 60
+        burst_capacity: 100
+        refill_rate: 1.6666667
+        priority: 0
+        enabled: true

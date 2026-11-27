@@ -1,0 +1,8 @@
+.git
+.github
+.DS_Store
+bin
+coverage.out
+coverage.html
+deployments
+test

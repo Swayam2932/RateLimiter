@@ -1,0 +1,77 @@
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
+    image: rate-limiter:local
+    command: ["--config", "/etc/ratelimiter/rules.yaml", "--storage", "redis", "--rules-store", "postgres"]
+    environment:
+      REDIS_ADDR: redis:6379
+      DATABASE_URL: postgres://ratelimiter:dev-password@postgres:5432/ratelimiter?sslmode=disable
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-local-admin}
+    ports:
+      - "${HTTP_PORT:-8081}:8080"
+      - "${GRPC_PORT:-9092}:9090"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ratelimiter
+      POSTGRES_USER: ratelimiter
+      POSTGRES_PASSWORD: dev-password
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ratelimiter -d ratelimiter"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus"]
+    ports:
+      - "9091:9090"
+    depends_on:
+      - app
+    volumes:
+      - ../../deployments/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../../deployments/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: dev-admin-password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ../../deployments/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../../deployments/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  redis-data:
+  postgres-data:

@@ -1,0 +1,145 @@
+name: CI and staging deployment
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ratelimiter
+          POSTGRES_USER: ratelimiter
+          POSTGRES_PASSWORD: ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ratelimiter -d ratelimiter"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      REDIS_ADDR: 127.0.0.1:6379
+      DATABASE_URL: postgres://ratelimiter:ci-password@127.0.0.1:5432/ratelimiter?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache: true
+      - name: Format check
+        run: test -z "$(gofmt -l cmd internal pkg)"
+      - name: Vet
+        run: go vet ./...
+      - name: Unit and integration tests
+        run: go test -race -count=1 ./...
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python SDK tests
+        run: python -m unittest discover -s sdk/python -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Node SDK tests
+        run: node --test sdk/node/*.test.mjs
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Helm chart validation
+        run: |
+          helm lint deployments/helm/rate-limiter
+          helm template rate-limiter deployments/helm/rate-limiter --set autoscaling.decisionsPerSecond.enabled=true --set serviceMonitor.enabled=true > /dev/null
+      - name: Compose validation
+        run: docker compose -f deployments/docker/docker-compose.yml config -q
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.name }}
+      tag: ${{ steps.image.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set image name and tag
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            echo "tag=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployments/docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.image.outputs.name }}:${{ steps.image.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-staging:
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Configure Kubernetes access
+        env:
+          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
+        run: |
+          test -n "$KUBE_CONFIG_B64" || { echo "Set staging secret KUBE_CONFIG_B64"; exit 1; }
+          printf '%s' "$KUBE_CONFIG_B64" | base64 --decode > "$RUNNER_TEMP/kubeconfig"
+          chmod 600 "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+      - name: Deploy with Helm
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
+          IMAGE_TAG: ${{ needs.image.outputs.tag }}
+          NAMESPACE: ${{ vars.KUBE_NAMESPACE }}
+        run: |
+          test -n "$NAMESPACE" || { echo "Set staging variable KUBE_NAMESPACE"; exit 1; }
+          helm upgrade --install rate-limiter deployments/helm/rate-limiter \
+            --namespace "$NAMESPACE" --create-namespace \
+            --set-string image.repository="$IMAGE" \
+            --set-string image.tag="$IMAGE_TAG" \
+            --wait --timeout 5m

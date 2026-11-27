@@ -1,0 +1,28 @@
+groups:
+  - name: rate-limiter-alerts
+    rules:
+      - alert: HighRejectionRate
+        expr: |
+          sum(rate(ratelimit_decisions_total{result="rejected"}[5m]))
+          / clamp_min(sum(rate(ratelimit_decisions_total[5m])), 0.001) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Rate limiter rejecting more than half of decisions
+
+      - alert: RedisLatencyHigh
+        expr: histogram_quantile(0.99, sum by (le) (rate(ratelimit_check_duration_seconds_bucket{storage_backend="redis"}[5m]))) > 0.01
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Redis rate-limit check p99 exceeds 10ms
+
+      - alert: CircuitBreakerOpen
+        expr: ratelimit_circuit_breaker_state{backend="redis"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Redis circuit breaker is open or probing
